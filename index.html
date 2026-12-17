@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3f4f1">
+<title>Otopark Girişi · Parking Access</title>
+<style>
+  :root {
+    --bg: #f3f4f1;
+    --card: #ffffff;
+    --ink: #14302a;
+    --muted: #5d6f69;
+    --line: #dde2dd;
+    --pine: #1f5a4a;
+    --brass: #b48a3c;
+    --error: #b3261e;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { -webkit-text-size-adjust: 100%; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    padding: max(1.25rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right))
+             max(1.5rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+    display: flex;
+    justify-content: center;
+  }
+  .wrap { width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 1.5rem; }
+
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding-top: .5rem; }
+  h1 {
+    font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+    font-weight: 500;
+    font-size: clamp(1.7rem, 7vw, 2.1rem);
+    line-height: 1.15;
+    margin: 0;
+  }
+  .sub { margin: .4rem 0 0; color: var(--muted); font-size: 1rem; line-height: 1.4; }
+
+  .lang {
+    flex: none;
+    min-height: 44px; min-width: 64px;
+    border: 1.5px solid var(--line);
+    background: var(--card);
+    color: var(--ink);
+    border-radius: 999px;
+    font: inherit; font-weight: 600; font-size: .95rem;
+    cursor: pointer;
+  }
+  .lang:focus-visible, .door:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
+
+  .list { display: flex; flex-direction: column; gap: .9rem; margin: 0; padding: 0; list-style: none; }
+
+  .door {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    min-height: 96px;
+    display: flex; align-items: center; gap: 1rem;
+    padding: 1rem 1.1rem;
+    text-align: left;
+    background: var(--card);
+    color: var(--ink);
+    border: 1.5px solid var(--line);
+    border-radius: 20px;
+    font: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none; -webkit-user-select: none;
+    transition: transform .12s, background-color .2s, border-color .2s, color .2s;
+  }
+  .door:active:not(:disabled) { transform: scale(.985); }
+  .door::after {            /* progress fill while the pulse is sent */
+    content: ""; position: absolute; inset: 0;
+    background: var(--pine);
+    transform: scaleX(0); transform-origin: left;
+    z-index: 0;
+  }
+  .door > * { position: relative; z-index: 1; }
+  .door.busy { color: #fff; border-color: var(--pine); cursor: wait; }
+  .door.busy::after { animation: fill 1s linear forwards; }
+  .door.busy .ico { background: rgba(255,255,255,.15); color: #fff; }
+  .door.busy .hint { color: rgba(255,255,255,.85); }
+  .door.done { border-color: var(--pine); }
+  .door.done .hint { color: var(--pine); font-weight: 600; }
+  .door.fail { border-color: var(--error); }
+  .door.fail .hint { color: var(--error); font-weight: 600; }
+  @keyframes fill { to { transform: scaleX(1); } }
+
+  .ico {
+    flex: none;
+    width: 56px; height: 56px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: #eef1ec; color: var(--pine);
+    transition: background-color .2s, color .2s;
+  }
+  .ico svg { width: 30px; height: 30px; }
+  .txt { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+  .name { font-size: 1.25rem; font-weight: 650; line-height: 1.2; }
+  .hint { font-size: .95rem; color: var(--muted); line-height: 1.3; }
+
+  .note { margin: 0; color: var(--muted); font-size: .9rem; line-height: 1.45; text-align: center; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .door, .ico { transition: none; }
+    .door.busy::after { animation: none; transform: scaleX(1); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1 id="title"></h1>
+      <p class="sub" id="subtitle"></p>
+    </div>
+    <button class="lang" id="lang" type="button" aria-label="Language / Dil"></button>
+  </header>
+
+  <ul class="list" id="list"></ul>
+
+  <p class="note" id="note"></p>
+</div>
+
+<script>
+  const BASE = "https://sgp1.blynk.cloud/external/api/update";
+
+  const ICON_GATE = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 27V12h4v15"/><path d="M3 27h8"/><path d="M9 14h20"/><path d="M14 14l4 4m2-4l4 4m-12-4v0"/></svg>';
+  const ICON_PARK = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5"/><path d="M13 22V10h4.5a3.5 3.5 0 010 7H13"/></svg>';
+
+  const DEVICES = [
+    { name: { tr: "Ön Bariyer",   en: "Front Barrier" },    token: "lrmxEV2sut2o00RyM7SJ8f7OpXfjrbU2", pin: "V0", icon: ICON_GATE },
+    { name: { tr: "Yan Bariyer",  en: "Side Barrier" },     token: "2FNMJEUAExyAEiBj18AsNnGPZpgohaXo", pin: "v0", icon: ICON_GATE },
+    { name: { tr: "Arka Otopark", en: "Rear Car Park" },    token: "p6k-s2HO2FK7FQIDx57BJ25wGJ_u9vtH", pin: "V0", icon: ICON_PARK }
+  ];
+
+  const T = {
+    tr: {
+      title: "Otopark Girişi",
+      subtitle: "Açmak için ilgili kapıya dokunun.",
+      hint: "Açmak için dokunun",
+      opening: "Açılıyor…",
+      done: "Komut gönderildi",
+      offline: "İnternet bağlantısı yok",
+      fail: "Ulaşılamadı, tekrar deneyin",
+      note: "Bir kez dokunmanız yeterli. Lütfen bariyerin açılmasını bekleyin.",
+      other: "EN"
+    },
+    en: {
+      title: "Parking Access",
+      subtitle: "Tap the gate you need to open.",
+      hint: "Tap to open",
+      opening: "Opening…",
+      done: "Command sent",
+      offline: "No internet connection",
+      fail: "Could not connect, try again",
+      note: "One tap is enough. Please wait for the barrier to open.",
+      other: "TR"
+    }
+  };
+
+  let lang = (navigator.language || "tr").toLowerCase().startsWith("tr") ? "tr" : "en";
+  try { const s = localStorage.getItem("lang"); if (s === "tr" || s === "en") lang = s; } catch (_) {}
+
+  const $ = (id) => document.getElementById(id);
+  const list = $("list");
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // no-cors: the request is sent even if the server does not allow CORS reads
+  const send = (d, v) => fetch(`${BASE}?token=${d.token}&${d.pin}=${v}`, { mode: "no-cors" });
+
+  const rows = DEVICES.map((d) => {
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "door";
+    btn.innerHTML =
+      '<span class="ico">' + d.icon + '</span>' +
+      '<span class="txt"><span class="name"></span><span class="hint" role="status" aria-live="polite"></span></span>';
+    li.appendChild(btn);
+    list.appendChild(li);
+    const row = { d, btn, name: btn.querySelector(".name"), hint: btn.querySelector(".hint"), state: "idle" };
+    btn.addEventListener("click", () => press(row));
+    return row;
+  });
+
+  function setHint(row, key, cls) {
+    row.state = key;
+    row.hint.textContent = T[lang][key === "idle" ? "hint" : key];
+    row.btn.classList.remove("busy", "done", "fail");
+    if (cls) row.btn.classList.add(cls);
+  }
+
+  async function press(row) {
+    if (row.btn.disabled) return;
+    row.btn.disabled = true;
+    if (navigator.vibrate) navigator.vibrate(30);
+
+    if (!navigator.onLine) {
+      setHint(row, "offline", "fail");
+      await wait(2500);
+      setHint(row, "idle");
+      row.btn.disabled = false;
+      return;
+    }
+
+    setHint(row, "opening", "busy");
+    try {
+      await send(row.d, 1);
+      await wait(1000);
+      await send(row.d, 0);
+      setHint(row, "done", "done");
+    } catch (err) {
+      setHint(row, "fail", "fail");
+      try { await send(row.d, 0); } catch (_) {}
+    }
+    await wait(2500);            // short cooldown so guests do not tap repeatedly
+    setHint(row, "idle");
+    row.btn.disabled = false;
+  }
+
+  function render() {
+    const t = T[lang];
+    document.documentElement.lang = lang;
+    $("title").textContent = t.title;
+    $("subtitle").textContent = t.subtitle;
+    $("note").textContent = t.note;
+    $("lang").textContent = t.other;
+    rows.forEach((r) => {
+      r.name.textContent = r.d.name[lang];
+      r.hint.textContent = t[r.state === "idle" ? "hint" : r.state];
+    });
+  }
+
+  $("lang").addEventListener("click", () => {
+    lang = lang === "tr" ? "en" : "tr";
+    try { localStorage.setItem("lang", lang); } catch (_) {}
+    render();
+  });
+
+  render();
+</script>
+</body>
+</html>
